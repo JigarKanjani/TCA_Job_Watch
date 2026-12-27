@@ -15,7 +15,7 @@ emails, a recruiter email finder, and an interview-practice prompt for ChatGPT /
 |---|---|---|
 | Website + API | Vercel | Next.js 15 (App Router), React 19 |
 | Auth + DB + files | Supabase (`tca-job-watch`, ca-central-1) | Postgres + RLS, Auth, Storage |
-| Scraper + delivery | GitHub Actions, every 30 min | Python + [JobSpy](https://github.com/speedyapply/JobSpy) + [freehire.me](https://github.com/strelov1/freehire) API |
+| Scraper + delivery | GitHub Actions, started every 30 min by an outside timer (cron-job.org) | Python + [JobSpy](https://github.com/speedyapply/JobSpy) + [freehire.me](https://github.com/strelov1/freehire) API |
 
 ## Job sources
 | Source | What it adds | How |
@@ -127,6 +127,32 @@ Everything gates through `lib/plans.ts` → `entitlementsFor(plan)`.
 4. Lower the free alert cap without a deploy:
    `update private.app_config set value = '3' where key = 'alert_limit_free';`
    (enforced in the database by `enforce_alert_limit`, so it can't be bypassed via the API).
+
+## Keeping the worker running
+GitHub pauses a `schedule:` workflow in a public repo after 60 days without a commit, and it
+often skips scheduled runs when it is busy (in December 2026 the "every 30 min" schedule ran only
+1 to 6 times a day). So the worker is started from outside GitHub instead: cron-job.org (free)
+calls the workflow's `workflow_dispatch` API at :23 and :53 past every hour. A workflow with no
+`schedule:` is never paused for inactivity. Actions minutes are free on public repos.
+
+Setup:
+1. GitHub token: Settings → Developer settings → Personal access tokens → Fine-grained tokens →
+   Generate new token. Name `JobWatch timer`, expiry 1 year, Only select repositories →
+   `TCA_Job_Watch`, Repository permissions → Actions: Read and write. Note the expiry date.
+2. cron-job.org (free account) → Create cronjob:
+   - URL `https://api.github.com/repos/JigarKanjani/TCA_Job_Watch/actions/workflows/alerts.yml/dispatches`
+   - Schedule: custom, minutes 23 and 53, every hour, every day.
+   - Advanced → Request method `POST`; headers `Authorization: Bearer <token>`,
+     `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2022-11-28`;
+     request body `{"ref":"main","inputs":{"phase":"all"}}`.
+   - Notifications: on failure. Save, then Test run: GitHub answers `204` and a
+     `workflow_dispatch` run appears on the Actions tab.
+3. Once those runs appear every 30 min, delete the `schedule:` lines from
+   `.github/workflows/alerts.yml`.
+4. Renew the token before it expires (a refused call shows up as a cron-job.org failure email).
+
+The workflow's `concurrency` group queues overlapping runs, so the backup schedule and the outside
+timer can both be on for a while without running at the same time.
 
 ## Local development
 ```bash
