@@ -1,8 +1,13 @@
 name: JobWatch worker
 
 on:
+  # Runs every 30 min: scrape what's due, deliver what's in-window.
+  # The main timer is outside GitHub (cron-job.org calls workflow_dispatch; see the README,
+  # "Keeping the worker running"). GitHub's own schedule below is only a backup until that
+  # timer is confirmed. Then delete these two lines: GitHub pauses scheduled workflows in a
+  # public repo after 60 days without a commit, and it often skips scheduled runs when busy.
   schedule:
-    - cron: "23,53 * * * *"   # every 30 min: scrape what's due, deliver what's in-window
+    - cron: "23,53 * * * *"
   workflow_dispatch:
     inputs:
       phase:
